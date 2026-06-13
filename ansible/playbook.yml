@@ -1,0 +1,9 @@
+---
+- name: Verify servers
+  hosts: all
+  become: false
+
+  tasks:
+    - name: Show hostname
+      command: hostname
+      changed_when: false

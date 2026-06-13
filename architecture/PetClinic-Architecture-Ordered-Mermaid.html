@@ -1,0 +1,219 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Spring PetClinic Ordered Architecture</title>
+<style>
+  body {
+    margin: 0;
+    padding: 28px;
+    font-family: Arial, sans-serif;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+  .card {
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 24px;
+    box-shadow: 0 10px 30px rgba(15,23,42,.08);
+    max-width: 1900px;
+    margin: auto;
+  }
+  h1 {
+    text-align: center;
+    margin: 0;
+    font-size: 28px;
+  }
+  p {
+    text-align: center;
+    color: #64748b;
+    margin-top: 8px;
+    margin-bottom: 22px;
+  }
+  .mermaid {
+    display: flex;
+    justify-content: center;
+  }
+</style>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+mermaid.initialize({
+  startOnLoad: true,
+  theme: 'base',
+  securityLevel: 'loose',
+  themeVariables: {
+    fontFamily: 'Arial',
+    primaryBorderColor: '#334155',
+    lineColor: '#334155',
+    textColor: '#0f172a',
+    clusterBkg: '#ffffff',
+    clusterBorder: '#cbd5e1',
+    edgeLabelBackground: '#ffffff',
+    tertiaryColor: '#f8fafc'
+  },
+  flowchart: {
+    curve: 'basis',
+    padding: 22,
+    nodeSpacing: 42,
+    rankSpacing: 80,
+    htmlLabels: true,
+    useMaxWidth: true
+  }
+});
+</script>
+</head>
+<body>
+  <div class="card">
+    <h1>Spring PetClinic DevOps Architecture</h1>
+    <p>Ordered from top to bottom: users, application source, CI/CD, infrastructure automation, Kubernetes cluster, runtime workloads, monitoring, security, and disaster recovery.</p>
+    <div class="mermaid">
+flowchart TB
+  %% Ordered Spring PetClinic DevOps Architecture
+
+  %% 0. Users
+  USER(["Users / Browser<br/>dev.petclinic.local<br/>prod.petclinic.local"])
+
+  %% 1. Application and source
+  subgraph S1["1. Application & Source Code"]
+    direction LR
+    APP["Spring PetClinic<br/>Spring Boot 3 + Java 17"]
+    TEST["Unit Tests<br/>Maven test"]
+    DOCKER["Multi-stage Dockerfile<br/>Build JAR → Runtime image"]
+    COMPOSE["Docker Compose<br/>Local development"]
+    APP --> TEST --> DOCKER
+    APP -. local run .-> COMPOSE
+  end
+
+  %% 2. CI/CD
+  subgraph S2["2. CI/CD Pipeline"]
+    direction LR
+    REPO["VM103<br/>GitLab Repository"]
+    CI["GitLab CI<br/>validate → test → Trivy scan → build"]
+    JENKINS["VM104<br/>Jenkins Pipelines<br/>dev deploy + prod approval"]
+    REGISTRY["VM103<br/>Container Registry<br/>latest-dev / latest-prod"]
+    REPO --> CI --> REGISTRY
+    REPO --> JENKINS --> REGISTRY
+  end
+
+  %% 3. Infrastructure automation
+  subgraph S3["3. Infrastructure Automation"]
+    direction LR
+    AUTO["VM106<br/>Terraform + Ansible"]
+    TF["Terraform<br/>Provision/recreate VMs"]
+    ANS["Ansible<br/>Configure/verify hosts"]
+    AUTO --> TF
+    AUTO --> ANS
+  end
+
+  %% 4. Kubernetes infrastructure
+  subgraph S4["4. Kubernetes Cluster Infrastructure"]
+    direction LR
+    MASTER["VM101<br/>Kubernetes Master<br/>API Server<br/>Scheduler<br/>Controller Manager"]
+    WORKER["VM102<br/>Kubernetes Worker<br/>Runs application workloads"]
+    MASTER --> WORKER
+  end
+
+  %% 5. Kubernetes runtime
+  subgraph S5["5. Kubernetes Runtime Architecture"]
+    direction TB
+    INGRESS["Ingress<br/>Routes dev/prod hostnames"]
+
+    subgraph ENVS["Dev and Prod Namespaces"]
+      direction LR
+
+      subgraph DEV["dev namespace"]
+        direction TB
+        DEV_CFG["ConfigMap + Secret"]
+        DEV_SVC["petclinic Service<br/>80 → 8080"]
+        DEV_APP["petclinic Deployment<br/>Spring Boot pod :8080<br/>readiness/liveness probes"]
+        DEV_CFG -. env/secrets .-> DEV_APP
+        DEV_SVC --> DEV_APP
+      end
+
+      subgraph PROD["prod namespace"]
+        direction TB
+        PROD_CFG["ConfigMap + Secret"]
+        PROD_SVC["petclinic Service<br/>80 → 8080"]
+        PROD_APP["petclinic Deployment<br/>Production image<br/>readiness/liveness probes"]
+        PROD_CFG -. env/secrets .-> PROD_APP
+        PROD_SVC --> PROD_APP
+      end
+    end
+
+    subgraph DBLAYER["Database Layer"]
+      direction LR
+      DB_SECRET["Secret<br/>demo-db credentials"]
+      DB_SVC["Service<br/>demo-db:5432"]
+      DB[("PostgreSQL<br/>petclinic database")]
+      DB_SECRET -. env .-> DB
+      DB_SVC --> DB
+    end
+
+    INGRESS --> DEV_SVC
+    INGRESS --> PROD_SVC
+    DEV_APP --> DB_SVC
+    PROD_APP --> DB_SVC
+  end
+
+  %% 6. Operations
+  subgraph S6["6. Operations, Security & Disaster Recovery"]
+    direction LR
+
+    subgraph MON["VM105 Monitoring Stack"]
+      direction TB
+      PROM["Prometheus<br/>scrapes metrics"]
+      GRAF["Grafana<br/>dashboards"]
+      ALERT["Alertmanager<br/>alerts"]
+      PROM --> GRAF
+      PROM --> ALERT
+    end
+
+    SEC["Security<br/>Trivy scans<br/>Kubernetes Secrets<br/>Registry credentials<br/>TLS-ready ingress<br/>RBAC-ready design"]
+
+    DR["Disaster Recovery<br/>Restore DB backup/snapshot<br/>Redeploy with Terraform/Ansible<br/>Rollback image tag"]
+  end
+
+  %% Ordered main flow
+  USER --> INGRESS
+  DOCKER --> REPO
+  REGISTRY --> DEV_APP
+  REGISTRY --> PROD_APP
+  TF --> MASTER
+  ANS --> MASTER
+  ANS --> WORKER
+  WORKER --> S5
+
+  %% Observability and recovery flows
+  PROM -. metrics .-> DEV_APP
+  PROM -. metrics .-> PROD_APP
+  SEC -. scan/control .-> CI
+  SEC -. secrets/policies .-> S5
+  DR -. restore .-> DB
+  DR -. rebuild .-> AUTO
+
+  %% Styles
+  classDef user fill:#ffffff,stroke:#111827,stroke-width:2,color:#111827;
+  classDef app fill:#dcfce7,stroke:#16a34a,stroke-width:2,color:#0f172a;
+  classDef cicd fill:#ffedd5,stroke:#ea580c,stroke-width:2,color:#0f172a;
+  classDef infra fill:#ede9fe,stroke:#7c3aed,stroke-width:2,color:#0f172a;
+  classDef k8s fill:#e0f2fe,stroke:#0284c7,stroke-width:2,color:#0f172a;
+  classDef data fill:#dbeafe,stroke:#2563eb,stroke-width:2,color:#0f172a;
+  classDef ops fill:#f1f5f9,stroke:#475569,stroke-width:2,color:#0f172a;
+  classDef security fill:#fff7ed,stroke:#ea580c,stroke-width:2,color:#0f172a;
+  classDef recovery fill:#faf5ff,stroke:#7c3aed,stroke-width:2,color:#0f172a;
+
+  class USER user;
+  class APP,TEST,DOCKER,COMPOSE app;
+  class REPO,CI,JENKINS,REGISTRY cicd;
+  class AUTO,TF,ANS infra;
+  class MASTER,WORKER,INGRESS,DEV_CFG,DEV_SVC,DEV_APP,PROD_CFG,PROD_SVC,PROD_APP k8s;
+  class DB_SECRET,DB_SVC,DB data;
+  class PROM,GRAF,ALERT ops;
+  class SEC security;
+  class DR recovery;
+
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Spring PetClinic Architecture Figures</title>
+<script type="module">
+import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+mermaid.initialize({startOnLoad:true, theme:'base', securityLevel:'loose'});
+</script>
+<style>
+body { font-family: Arial, sans-serif; background:#f8fafc; padding:24px; }
+.card { background:white; border:1px solid #e2e8f0; border-radius:18px; padding:24px; max-width:1500px; margin:0 auto; }
+h1 { text-align:center; }
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Spring PetClinic VM-Based Architecture</h1>
+<div class="mermaid">
+flowchart TB
+  subgraph INFRA["Infrastructure VMs"]
+    VM101["VM101<br/>Kubernetes Master"]
+    VM102["VM102<br/>Kubernetes Worker"]
+    VM103["VM103<br/>GitLab + Container Registry"]
+    VM104["VM104<br/>Jenkins"]
+    VM105["VM105<br/>Monitoring Stack"]
+    VM106["VM106<br/>Terraform + Ansible Automation"]
+  end
+
+  USER([Users]) --> ING["Ingress<br/>dev.petclinic.local / prod.petclinic.local"]
+  ING --> SVC["petclinic Service<br/>80 → 8080"]
+  SVC --> POD["PetClinic Pods<br/>Spring Boot :8080"]
+  POD --> DB[("PostgreSQL demo-db<br/>5432")]
+
+  VM101 --> VM102
+  VM102 --> ING
+  VM103 --> VM104
+  VM104 --> VM102
+  VM103 --> POD
+  VM105 -. metrics .-> POD
+  VM105 -. metrics .-> VM102
+  VM106 -. provision/configure .-> VM101
+  VM106 -. provision/configure .-> VM102
+
+  classDef k8s fill:#dcfce7,stroke:#16a34a,color:#0f172a;
+  classDef cicd fill:#ffedd5,stroke:#ea580c,color:#0f172a;
+  classDef monitor fill:#dbeafe,stroke:#2563eb,color:#0f172a;
+  classDef infra fill:#ede9fe,stroke:#7c3aed,color:#0f172a;
+  classDef user fill:#ffffff,stroke:#475569,color:#0f172a;
+  class VM101,VM102,ING,SVC,POD,DB k8s;
+  class VM103,VM104 cicd;
+  class VM105 monitor;
+  class VM106 infra;
+  class USER user;
+
+</div>
+</div>
+</body>
+</html>

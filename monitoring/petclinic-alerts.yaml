@@ -1,0 +1,40 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+
+metadata:
+  name: petclinic-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus
+
+spec:
+  groups:
+  - name: petclinic.rules
+    rules:
+
+    - alert: PetClinicScaledDown
+      expr: kube_deployment_spec_replicas{namespace=~"dev|prod",deployment="petclinic"} == 0
+      for: 30s
+      labels:
+        severity: critical
+      annotations:
+        summary: "PetClinic deployment scaled down"
+        description: "PetClinic deployment has 0 desired replicas."
+
+    - alert: PetClinicReplicasUnavailable
+      expr: kube_deployment_status_replicas_available{namespace=~"dev|prod",deployment="petclinic"} < kube_deployment_spec_replicas{namespace=~"dev|prod",deployment="petclinic"}
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "PetClinic replicas unavailable"
+        description: "PetClinic has fewer available replicas than expected."
+
+    - alert: PodRestarting
+      expr: increase(kube_pod_container_status_restarts_total{namespace=~"dev|prod",pod=~"petclinic-.*"}[10m]) > 0
+      for: 1m
+      labels:
+        severity: warning
+      annotations:
+        summary: "PetClinic pod restarted"
+        description: "One or more PetClinic containers restarted."

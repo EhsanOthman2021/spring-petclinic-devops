@@ -1,0 +1,138 @@
+stages:
+  - test
+  - security
+  - build
+  - push
+  - infra-plan
+  - infra-apply
+  - ansible
+  - deploy
+
+variables:
+  PATH: "/usr/local/bin:/usr/bin:/bin"
+  REGISTRY: "10.10.10.103:5050"
+  IMAGE_NAME: "10.10.10.103:5050/ehsan/spring-petclinic-devops/petclinic"
+  DEV_NAMESPACE: "dev"
+  PROD_NAMESPACE: "prod"
+
+checkstyle:
+  stage: test
+  script:
+    - cd app
+    - ./mvnw validate
+
+unit-tests:
+  stage: test
+  script:
+    - cd app
+    - ./mvnw test "-Dtest=!MySqlIntegrationTests,!PostgresIntegrationTests"
+
+trivy-scan:
+  stage: security
+  script:
+    - mkdir -p /tmp/trivy-cache /tmp/trivy-tmp
+    - TMPDIR=/tmp/trivy-tmp trivy fs --cache-dir /tmp/trivy-cache --severity HIGH,CRITICAL app || true
+  allow_failure: true
+  needs:
+    - checkstyle
+    - unit-tests
+
+build-image:
+  stage: build
+  script:
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        DEPLOY_TAG="latest-prod"
+      else
+        DEPLOY_TAG="latest-dev"
+      fi
+
+      docker build -t $IMAGE_NAME:$DEPLOY_TAG ./app
+
+push-image:
+  stage: push
+  script:
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "main" ]; then
+        DEPLOY_TAG="latest-prod"
+      else
+        DEPLOY_TAG="latest-dev"
+      fi
+
+      docker login "$REGISTRY" --username "$GITLAB_REGISTRY_USER" --password "$GITLAB_REGISTRY_TOKEN"
+      docker push $IMAGE_NAME:$DEPLOY_TAG
+
+terraform-plan:
+  stage: infra-plan
+  script:
+    - cd terraform
+    - /usr/local/bin/terraform init
+    - /usr/local/bin/terraform validate
+    - /usr/local/bin/terraform plan -out=tfplan
+  artifacts:
+    paths:
+      - terraform/tfplan
+    expire_in: 1 hour
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "dev"'
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+terraform-apply:
+  stage: infra-apply
+  when: manual
+  script:
+    - cd terraform
+    - /usr/local/bin/terraform init
+    - /usr/local/bin/terraform plan -out=tfplan
+    - /usr/local/bin/terraform apply -auto-approve tfplan
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+
+ansible-apply:
+  stage: ansible
+  when: manual
+  script:
+    - |
+      # prepare temporary ssh dir with private key and known_hosts
+      mkdir -p .ci_ssh
+      if [ -n "$SSH_PRIVATE_KEY" ]; then
+        printf '%s\n' "$SSH_PRIVATE_KEY" > .ci_ssh/id_rsa
+        chmod 600 .ci_ssh/id_rsa
+      fi
+
+      # populate known_hosts from inventory IPs so container doesn't try to write to it
+      grep -E '^[0-9]+' ansible/inventory.ini | tr '\n' ' ' | xargs -r ssh-keyscan -H > .ci_ssh/known_hosts || true
+
+      docker run --rm \
+        -v "$PWD/ansible:/ansible" \
+        -v "$PWD/.ci_ssh:/root/.ssh:ro" \
+        -e ANSIBLE_HOST_KEY_CHECKING=False \
+        williamyeh/ansible:alpine3 \
+        ansible-playbook -i /ansible/inventory.ini /ansible/playbook.yml -u devops --private-key=/root/.ssh/id_rsa
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: never
+
+deploy-dev:
+  stage: deploy
+  script:
+    - kubectl create secret docker-registry gitlab-registry-secret --docker-server=$REGISTRY --docker-username=$GITLAB_REGISTRY_USER --docker-password=$GITLAB_REGISTRY_TOKEN -n $DEV_NAMESPACE --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f k8s/db.yml -n $DEV_NAMESPACE
+    - kubectl apply -f k8s/petclinic.yml -n $DEV_NAMESPACE
+    - kubectl set image deployment/petclinic petclinic=$IMAGE_NAME:latest-dev -n dev
+    - kubectl rollout status deployment/petclinic -n $DEV_NAMESPACE
+  only:
+    - dev
+
+deploy-prod:
+  stage: deploy
+  when: manual
+  script:
+    - kubectl create secret docker-registry gitlab-registry-secret --docker-server=$REGISTRY --docker-username=$GITLAB_REGISTRY_USER --docker-password=$GITLAB_REGISTRY_TOKEN -n $PROD_NAMESPACE --dry-run=client -o yaml | kubectl apply -f -
+    - kubectl apply -f k8s/db.yml -n $PROD_NAMESPACE
+    - kubectl apply -f k8s/petclinic.yml -n $PROD_NAMESPACE
+    - kubectl set image deployment/petclinic petclinic=$IMAGE_NAME:latest-prod -n prod
+    - kubectl rollout status deployment/petclinic -n $PROD_NAMESPACE
+  only:
+    - main

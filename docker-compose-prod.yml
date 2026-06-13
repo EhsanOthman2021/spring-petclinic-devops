@@ -1,0 +1,26 @@
+services:
+  mysql-prod:
+    image: mysql:9.6
+    ports:
+      - "3307:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=
+      - MYSQL_ALLOW_EMPTY_PASSWORD=true
+      - MYSQL_USER=petclinic
+      - MYSQL_PASSWORD=petclinic
+      - MYSQL_DATABASE=petclinic
+    restart: unless-stopped
+
+  petclinic-prod:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    image: spring-petclinic:prod
+    ports:
+      - "8086:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=mysql
+      - MYSQL_URL=jdbc:mysql://mysql-prod:3306/petclinic
+    depends_on:
+      - mysql-prod
+    restart: unless-stopped
